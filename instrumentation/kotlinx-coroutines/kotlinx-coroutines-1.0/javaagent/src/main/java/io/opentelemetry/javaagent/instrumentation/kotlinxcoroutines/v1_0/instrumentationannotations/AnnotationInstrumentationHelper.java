@@ -214,7 +214,9 @@ public class AnnotationInstrumentationHelper {
       this.coroutineContext =
           delegate
               .getContext()
-              .plus(ContextExtensionsKt.asContextElement(new HandoffContext(spanContext)));
+              .plus(
+                  ContextExtensionsKt.asContextElement(
+                      new HandoffContext(spanContext, delegate.getContext())));
       this.delegateContextElement =
           (ThreadContextElement<Scope>) ContextExtensionsKt.asContextElement(parentContext);
       this.spanContext = spanContext;
@@ -286,6 +288,28 @@ public class AnnotationInstrumentationHelper {
       ResultKt.throwOnFailure(result);
       return result;
     }
+  }
+
+  private static final CoroutineContext.Key<?> OTEL_KEY =
+      ((CoroutineContext.Element) ContextExtensionsKt.asContextElement(Context.root())).getKey();
+
+  /**
+   * The context a flow emission is checked against: the one it runs in, with the span's element
+   * replaced by the one the caller had, so a flow collected by the caller accepts the emission.
+   */
+  public static CoroutineContext emissionContext(CoroutineContext context) {
+    Context otelContext = ContextExtensionsKt.getOpenTelemetryContext(context);
+    if (!(otelContext instanceof HandoffContext)) {
+      return context;
+    }
+    CoroutineContext caller = context;
+    while (otelContext instanceof HandoffContext) {
+      caller = ((HandoffContext) otelContext).getCallerContext();
+      otelContext = ContextExtensionsKt.getOpenTelemetryContext(caller);
+    }
+    CoroutineContext.Element original = caller.get(OTEL_KEY);
+    CoroutineContext result = context.minusKey(OTEL_KEY);
+    return original != null ? result.plus(original) : result;
   }
 
   public static void init() {}

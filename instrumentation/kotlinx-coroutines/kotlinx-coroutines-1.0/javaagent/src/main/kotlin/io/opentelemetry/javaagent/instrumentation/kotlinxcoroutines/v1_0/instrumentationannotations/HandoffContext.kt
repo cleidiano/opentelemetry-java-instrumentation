@@ -9,6 +9,7 @@ import io.opentelemetry.context.Context
 import io.opentelemetry.context.ContextKey
 import io.opentelemetry.context.Scope
 import java.util.ArrayDeque
+import kotlin.coroutines.CoroutineContext
 
 // Not a companion object: its synthetic constructor references DefaultConstructorMarker, which is
 // not public in older kotlin-stdlib versions.
@@ -52,8 +53,12 @@ class ScopeHandoff internal constructor(private val previous: ScopeHandoff?) {
 
 // The span's context, as given to the span's thread context element. Making it current opens a
 // handoff that the caller's scopes are deferred to; closing the scope closes them first, then the
-// span's own scope.
-class HandoffContext(private val delegate: Context) : Context {
+// span's own scope. It keeps the caller's coroutine context to tell the flow emission check which
+// element the caller had.
+class HandoffContext(
+  private val delegate: Context,
+  val callerContext: CoroutineContext,
+) : Context {
   override fun <V : Any?> get(key: ContextKey<V>): V? = delegate.get(key)
 
   override fun <V : Any?> with(k1: ContextKey<V>, v1: V): Context = delegate.with(k1, v1)
